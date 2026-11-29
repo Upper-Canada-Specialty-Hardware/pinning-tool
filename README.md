@@ -13,6 +13,20 @@ use it instead.
 **No model is included.** The repository holds code only: no weights, plans, pieces or
 annotations. Put the model file at `%LOCALAPPDATA%\UCSH\door-finder\door.onnx`.
 
+## Install
+
+1. Download `DoorFinderSetup-<version>.exe` from this repository's
+   [releases](https://github.com/Upper-Canada-Specialty-Hardware/pinning-tool/releases) and run it.
+   It needs no admin and installs to `%LOCALAPPDATA%\Programs\UCSH Door Finder`.
+2. Put `door.onnx` in `%LOCALAPPDATA%\UCSH\door-finder\` (the installer carries no model).
+3. Start **Door Finder** from the Start menu. It has no window: it runs in the background and
+   writes its log to `%LOCALAPPDATA%\UCSH\door-finder\door-finder.log`.
+4. Check that it answers: open `http://127.0.0.1:8731/health` in a browser. `"ready": true`
+   means the model loaded; otherwise `reason` says why.
+
+Installing a newer version replaces the old one. Uninstalling (Windows Settings, Apps) leaves
+`%LOCALAPPDATA%\UCSH\door-finder` and the model file in it.
+
 ## API
 
 | | |

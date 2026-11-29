@@ -108,6 +108,6 @@ def make_handler(finder: Finder, log: Any = sys.stderr) -> type[BaseHTTPRequestH
     return Handler
 
 
-def make_server(finder: Finder, host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
-    """The server, bound but not yet serving."""
-    return ThreadingHTTPServer((host, port), make_handler(finder))
+def make_server(finder: Finder, host: str = HOST, port: int = PORT, log: Any = sys.stderr) -> ThreadingHTTPServer:
+    """The server, bound but not yet serving; its one line a request goes to `log`."""
+    return ThreadingHTTPServer((host, port), make_handler(finder, log))

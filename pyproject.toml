@@ -14,6 +14,11 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "ruff>=0.8"]
 
+# The one package, named: otherwise setuptools takes the packaging/ folder (the installer's build
+# files) for a second one and refuses to install.
+[tool.setuptools]
+packages = ["door_finder"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"
