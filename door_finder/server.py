@@ -13,6 +13,8 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
+import socket
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +27,7 @@ HOST = "127.0.0.1"                 # never 0.0.0.0: nothing outside the pc reach
 PORT = 8731
 MAX_BODY = 1024 * 1024             # a piece is 30 to 52 kb; 1 mib stops a runaway body
 DEFAULT_PERCENT = 10.0             # the app asks from 10, its min
+MIN_PERCENT = 10.0                 # the export keeps boxes from 0.1; under it its zero padded rows would show
 
 
 class Finder(Protocol):
@@ -76,7 +79,13 @@ def make_handler(finder: Finder, log: Any = sys.stderr) -> type[BaseHTTPRequestH
             if url.path != "/detect":
                 self._send(404, {"error": "not found"})
                 return
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._send(400, {"error": "a bad content length"})
+                return
             if length > MAX_BODY:
                 self._send(413, {"error": "a piece is at most 1 mib"})
                 return
@@ -84,12 +93,15 @@ def make_handler(finder: Finder, log: Any = sys.stderr) -> type[BaseHTTPRequestH
             try:
                 percent = float(parse_qs(url.query).get("confidence", [DEFAULT_PERCENT])[0])
             except ValueError:
+                percent = math.nan
+            if not math.isfinite(percent):
                 self._send(400, {"error": "confidence must be a number"})
                 return
+            percent = min(max(percent, MIN_PERCENT), 100.0)         # never under the export's own cut
             try:
-                jpeg = base64.b64decode(raw, validate=True)
+                jpeg = base64.b64decode(b"".join(raw.split()), validate=True)   # wrapped lines are fine
             except (binascii.Error, ValueError):
-                self._send(400, {"error": "not a jpeg"})
+                self._send(400, {"error": "not base64"})
                 return
             if not finder.ready:
                 self._send(503, {"error": finder.reason or "the model is not ready"})
@@ -108,6 +120,22 @@ def make_handler(finder: Finder, log: Any = sys.stderr) -> type[BaseHTTPRequestH
     return Handler
 
 
+class _OnePerPort(ThreadingHTTPServer):
+    """Refuses a port another program holds. HTTPServer sets SO_REUSEADDR, which on Windows lets a
+    second finder bind the same port silently (checked 29 nov 2026); exclusive use stops that."""
+
+    allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self) -> None:
+        if sys.platform == "win32":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)  # type: ignore[attr-defined]
+        super().server_bind()
+
+
 def make_server(finder: Finder, host: str = HOST, port: int = PORT, log: Any = sys.stderr) -> ThreadingHTTPServer:
-    """The server, bound but not yet serving; its one line a request goes to `log`."""
-    return ThreadingHTTPServer((host, port), make_handler(finder, log))
+    """The server, bound but not yet serving; its one line a request goes to `log`.
+
+    Raises:
+        OSError: When the port is in use, by another finder or anything else.
+    """
+    return _OnePerPort((host, port), make_handler(finder, log))

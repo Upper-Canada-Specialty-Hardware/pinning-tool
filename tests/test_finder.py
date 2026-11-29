@@ -181,3 +181,45 @@ def test_a_model_failure_is_500_and_the_server_keeps_serving(served: tuple[str, 
 def test_the_server_listens_on_the_pc_only(served: tuple[str, Detector]) -> None:
     base, _ = served
     assert base.startswith("http://127.0.0.1:")
+
+
+# --- the review of pinning-tool#3 ---------------------------------------------------------------
+
+
+def test_zero_padded_rows_and_sizeless_boxes_are_never_doors() -> None:
+    rows = np.array([[0, 0, 0, 0, 0.0, 0], [600, 10, 650, 50, 0.9, 0], [100, 100, 140, 140, 0.5, 0]], dtype=np.float32)
+    boxes = boxes_from_rows(rows, 0.0)                               # even with no cut asked
+    assert [round(b.confidence, 2) for b in boxes] == [0.5]          # padding and an off-piece box dropped
+
+
+def test_confidence_is_a_number_from_ten(served: tuple[str, Detector]) -> None:
+    base, _ = served
+    assert _post(f"{base}/detect?confidence=nan", base64.b64encode(_jpeg()))[0] == 400
+    status, body = _post(f"{base}/detect?confidence=0", base64.b64encode(_jpeg()))
+    assert status == 200 and all(p["confidence"] >= 0.1 for p in body["predictions"])   # 0 is raised to 10
+
+
+def test_base64_wrapped_across_lines_is_read(served: tuple[str, Detector]) -> None:
+    base, _ = served
+    text = base64.encodebytes(_jpeg())                               # 76 columns a line
+    assert b"\n" in text and _post(f"{base}/detect", text)[0] == 200
+
+
+def test_a_bad_content_length_is_400(served: tuple[str, Detector]) -> None:
+    import http.client
+    base, _ = served
+    host, port = base.removeprefix("http://").split(":")
+    for value in ("abc", "-1"):
+        conn = http.client.HTTPConnection(host, int(port), timeout=5)
+        conn.putrequest("POST", "/detect")
+        conn.putheader("Content-Length", value)
+        conn.endheaders()
+        assert conn.getresponse().status == 400
+        conn.close()
+
+
+def test_a_second_finder_on_the_same_port_is_refused(served: tuple[str, Detector]) -> None:
+    base, detector = served
+    port = int(base.rsplit(":", 1)[1])
+    with pytest.raises(OSError):
+        make_server(detector, port=port)

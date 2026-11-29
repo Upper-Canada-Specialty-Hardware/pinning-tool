@@ -37,7 +37,7 @@ def forced_device(folder: Path) -> str | None:
 
 
 def open_log(folder: Path) -> TextIO:
-    """The log file the console-less exe writes to, one line at a time, kept under about 1 mib."""
+    """The log file the console-less exe writes to, one line at a time; past 1 mib it starts afresh at the next start."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / LOG_NAME
     mode = "w" if path.is_file() and path.stat().st_size > MAX_LOG else "a"

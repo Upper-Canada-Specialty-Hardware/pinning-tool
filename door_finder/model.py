@@ -72,11 +72,15 @@ def piece_tensor(jpeg: bytes) -> np.ndarray:
         ValueError: When the bytes are not an image, or the image is not 576 x 576.
     """
     try:
-        image = Image.open(io.BytesIO(jpeg)).convert("RGB")
+        image = Image.open(io.BytesIO(jpeg))                    # reads the header only
     except Exception as exc:       # PIL raises several types for bytes that are not an image
         raise ValueError("not a jpeg") from exc
-    if image.size != (PIECE_PX, PIECE_PX):
+    if image.size != (PIECE_PX, PIECE_PX):                      # before decoding: a huge picture is refused cheaply
         raise ValueError(f"a piece must be {PIECE_PX} x {PIECE_PX} px, this one is {image.size[0]} x {image.size[1]}")
+    try:
+        image = image.convert("RGB")
+    except Exception as exc:
+        raise ValueError("not a jpeg") from exc
     array = np.asarray(image, dtype=np.float32) / 255.0
     return np.ascontiguousarray(array.transpose(2, 0, 1)[None])
 
@@ -89,10 +93,12 @@ def boxes_from_rows(rows: np.ndarray, confidence: float) -> list[Box]:
     """
     out: list[Box] = []
     for x0, y0, x1, y1, conf, _cls in np.asarray(rows, dtype=np.float64).reshape(-1, 6):
-        if conf < confidence:
-            continue
+        if conf < confidence or conf <= 0:
+            continue                                            # under the cut, or the export's zero padding
         x0, x1 = (min(max(v, 0.0), PIECE_PX) for v in (x0, x1))
         y0, y1 = (min(max(v, 0.0), PIECE_PX) for v in (y0, y1))
+        if x1 <= x0 or y1 <= y0:
+            continue                                            # no size left once clipped
         out.append(Box(x=(x0 + x1) / 2, y=(y0 + y1) / 2, width=x1 - x0, height=y1 - y0, confidence=float(conf)))
     return out
 
@@ -169,9 +175,10 @@ class Detector:
                 if device == GPU:
                     self.reason = f"gpu not used: {type(exc).__name__}: {exc}"
                 else:
-                    self.reason = f"the model could not start: {type(exc).__name__}: {exc}"
+                    self.reason = f"cpu not available: {type(exc).__name__}: {exc}"
         if not timed:
             self.label = ""
+            self.reason = f"the model could not start: {self.reason}"
             return
         _, self.device, self._session = min(timed, key=lambda t: t[0])
         for took, device, session in timed:
