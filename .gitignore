@@ -1,0 +1,12 @@
+# Never committed: model files, plan pieces, environments and builds.
+*.onnx
+*.pt
+*.jpg
+*.jpeg
+*.png
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
