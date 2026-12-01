@@ -8,6 +8,9 @@ It runs through ONNX Runtime's DirectML build, which uses any DirectX 12 GPU on 
 The device is chosen at start, never assumed: a sample piece is timed on the GPU and on the
 CPU and the faster is kept, so a weak built in GPU is never slower than the CPU. A GPU that
 fails to start, or fails on any piece, drops the finder to the CPU for the rest of its life.
+
+The caller gives the model file's path. Nothing here looks for a file, opens a port or writes
+a file.
 """
 from __future__ import annotations
 
@@ -30,6 +33,10 @@ WATCHED = 5                        # real pieces the gpu is judged on before it 
 GPU, CPU = "gpu", "cpu"
 _GPU_PROVIDER = "DmlExecutionProvider"
 _CPU_PROVIDER = "CPUExecutionProvider"
+
+
+class ModelFileError(Exception):
+    """The model file is missing, cannot be read, or is not an ONNX model the finder can run."""
 
 
 class Session(Protocol):
@@ -131,9 +138,14 @@ class Detector:
     """The loaded model, its device, and one piece at a time.
 
     Attributes:
-        label: The model's label, or "" when not ready.
-        device: "gpu" or "cpu", or "" when not ready.
-        reason: Why it is not ready, or a note (such as a fall back to the cpu); "" otherwise.
+        label: The model's label, the first 12 hex characters of the file's SHA-256.
+        device: "gpu" or "cpu".
+        reason: A note for the caller to show on the device chosen (why the gpu is not used,
+            the start timings, or a fall back to the cpu); "" otherwise.
+
+    Raises:
+        ModelFileError: When the model file is missing, cannot be read, or is not an ONNX
+            model that starts on any device. The message names the path.
     """
 
     def __init__(self, path: Path, forced: str | None = None,
@@ -143,17 +155,16 @@ class Detector:
         self._opener = opener
         self._clock = clock
         self._path = path
-        self._session: Session | None = None
         self._cpu: Session | None = None      # kept beside the gpu, so a slow gpu can be dropped at once
         self._cpu_s: float | None = None      # the cpu's time a piece at start
         self._gpu_times: list[float] = []     # the gpu's last real pieces
-        self.label = ""
-        self.device = ""
         self.reason = ""
         if not path.is_file():
-            self.reason = f"no model file at {path}"
-            return
-        self.label = label_of(path)
+            raise ModelFileError(f"no model file at {path}")
+        try:
+            self.label = label_of(path)
+        except OSError as exc:
+            raise ModelFileError(f"the model file at {path} cannot be read: {exc}") from exc
         # A blank piece times the devices at start, the middle of three runs. It is only a first
         # guess: on 28 nov 2026 an intel built in gpu timed 0.46 s a piece at start and 1.95 s on
         # real pieces right after, slower than the cpu's 1.04 s. So the gpu is watched on real
@@ -177,9 +188,7 @@ class Detector:
                 else:
                     self.reason = f"cpu not available: {type(exc).__name__}: {exc}"
         if not timed:
-            self.label = ""
-            self.reason = f"the model could not start: {self.reason}"
-            return
+            raise ModelFileError(f"the model file at {path} is not an onnx model the finder can run: {self.reason}")
         _, self.device, self._session = min(timed, key=lambda t: t[0])
         for took, device, session in timed:
             if device == CPU:
@@ -188,22 +197,15 @@ class Detector:
             gpu_s = next(t for t, d, _ in timed if d == GPU)
             self.reason = f"gpu {gpu_s:.2f} s, cpu {self._cpu_s:.2f} s a piece at start: the {self.device} is used"
 
-    @property
-    def ready(self) -> bool:
-        """Whether a piece can be read."""
-        return self._session is not None
-
     def detect(self, jpeg: bytes, confidence: float) -> list[Box]:
         """Reads one piece. One at a time: pieces sent at once wait their turn.
 
         Raises:
             ValueError: When the bytes are not a 576 x 576 image.
-            RuntimeError: When the model is not ready, or fails on the CPU too.
+            RuntimeError: When the model fails on the CPU too.
         """
         tensor = piece_tensor(jpeg)
         with self._lock:
-            if self._session is None:
-                raise RuntimeError(self.reason or "the model is not ready")
             start = self._clock()
             try:
                 rows = self._session.run(None, {"images": tensor})[0]
