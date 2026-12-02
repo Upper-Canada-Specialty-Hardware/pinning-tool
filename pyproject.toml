@@ -1,10 +1,17 @@
+# setuptools 77 is the first to read the licence as an SPDX expression.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "door-finder"
-version = "0.1.0"
-description = "A YOLO door model served on the PC itself, answering like Roboflow's hosted API"
-readme = "README.md"
-license = { text = "AGPL-3.0-only" }
+version = "0.2.0"
+description = "The door model's runner: loads the ONNX door model and finds the doors on one plan piece"
+license = "AGPL-3.0-only"
 requires-python = ">=3.12"
+# Lowest versions only: the app that installs this library pins the exact versions of everything
+# it ships, and an exact pin here would clash with the app's own numpy and pillow.
+# ONNX Runtime's DirectML build has Windows wheels only.
 dependencies = [
     "numpy>=2.0",
     "pillow>=11.0",
@@ -12,10 +19,19 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.8"]
+# For developers only; an install of the library never pulls these in. tools/export.py needs
+# ultralytics and pytorch to make door.onnx from the trained weights.
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+    "build",
+    "ultralytics==8.3.230",
+    "torch",
+    "onnx",
+    "onnxslim",
+]
 
-# The one package, named: otherwise setuptools takes the packaging/ folder (the installer's build
-# files) for a second one and refuses to install.
+# The one package, named, so tests/ and tools/ are never packaged with it.
 [tool.setuptools]
 packages = ["door_finder"]
 
@@ -28,3 +44,7 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The install test builds the wheel and installs it into a clean environment, which needs the
+# network and a minute or two: skipped by default, run with `pytest -m install` (CI runs it).
+addopts = "-m 'not install'"
+markers = ["install: builds the wheel and installs it into a clean environment (network, slow)"]
