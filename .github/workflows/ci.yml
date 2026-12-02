@@ -14,14 +14,15 @@ jobs:
   test:
     name: Tests
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    # Linux: the tests use a fake model, so they need neither windows nor onnx runtime.
+    # Linux: the cpu runtime installs everywhere. Python 3.11, the oldest the library allows and
+    # the one the app is built with; the clean install below runs on 3.12.
     runs-on: ${{ vars.UCSH_LINUX || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install . pytest ruff build
@@ -40,8 +41,7 @@ jobs:
   install:
     name: Clean install
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    # Windows: onnxruntime-directml, one of the library's three run time packages, has Windows
-    # wheels only, so the wheel installs with all three on Windows alone.
+    # Windows: the system the app runs on, so the wheel is installed and tried there.
     runs-on: ${{ vars.UCSH_WINDOWS || 'windows-latest' }}
     timeout-minutes: 15
     steps:
@@ -52,6 +52,6 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install . pytest
-      # The usual tests too: the one that opens a real file with ONNX Runtime runs only here.
+      # The usual tests too, on windows and python 3.12.
       - run: python -m pytest -q
       - run: python -m pytest -q -m install

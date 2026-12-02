@@ -2,8 +2,7 @@
 
 Marked `install`: it builds the wheel and installs it with its run time packages from the
 network, so the default run skips it. Run it with `pytest -m install`. CI runs it on Windows,
-the one system the DirectML build of ONNX Runtime installs on, so all three run time packages
-are present there.
+the system the app runs on.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-RUN_TIME = ["numpy", "onnxruntime-directml", "pillow"]
+RUN_TIME = ["numpy", "onnxruntime", "pillow"]
 
 # Run by the clean environment's python, isolated (-I) from the repository and the user's packages.
 PROBE = """
