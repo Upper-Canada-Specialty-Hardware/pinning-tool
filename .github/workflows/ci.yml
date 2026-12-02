@@ -14,15 +14,15 @@ jobs:
   test:
     name: Tests
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    # Linux: the cpu runtime installs everywhere. Python 3.11, the oldest the library allows and
-    # the one the app is built with; the clean install below runs on 3.12.
+    # Linux: the cpu runtime installs everywhere. Python 3.12 here; the clean install below
+    # runs on windows with 3.11, the pair the app is built with.
     runs-on: ${{ vars.UCSH_LINUX || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install . pytest ruff build
@@ -48,10 +48,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install . pytest
-      # The usual tests too, on windows and python 3.12.
+      # The usual tests too, on windows and python 3.11.
       - run: python -m pytest -q
       - run: python -m pytest -q -m install

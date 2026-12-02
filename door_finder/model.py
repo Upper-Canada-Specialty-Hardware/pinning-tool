@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -102,13 +101,8 @@ def boxes_from_rows(rows: np.ndarray, confidence: float) -> list[Box]:
     return out
 
 
-def physical_cores() -> int:
-    """About the number of physical cores: half the logical ones, at least one."""
-    return max(1, (os.cpu_count() or 2) // 2)
-
-
 def open_session(path: Path) -> Session:
-    """An ONNX Runtime session on the CPU, on the PC's physical cores.
+    """An ONNX Runtime session on the CPU, on as many threads as ONNX Runtime picks for the PC.
 
     Raises:
         ImportError: When ONNX Runtime is missing or cannot load.
@@ -117,7 +111,7 @@ def open_session(path: Path) -> Session:
 
     options = ort.SessionOptions()
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-    options.intra_op_num_threads = physical_cores()
+    options.intra_op_num_threads = 0                            # onnx runtime counts the pc's real cores itself
     options.inter_op_num_threads = 1
     return ort.InferenceSession(str(path), options, providers=[_CPU_PROVIDER])
 
@@ -128,7 +122,7 @@ class Detector:
     Attributes:
         label: The model's label, the first 12 hex characters of the file's SHA-256.
         device: Always "cpu".
-        reason: Always ""; kept so a caller written for an earlier version still reads it.
+        reason: Always "": there is no device choice to explain.
 
     Raises:
         ModelFileError: When the model file is missing, cannot be read, or is not an ONNX

@@ -51,5 +51,4 @@ def test_the_wheel_installs_into_a_clean_environment_with_only_its_run_time(tmp_
     assert Path(info["file"]).resolve().is_relative_to(env.resolve())   # the installed copy, not the source
     assert info["detector"] == "Detector"
     assert info["needs"] == RUN_TIME
-    expected = ["numpy", "PIL", "onnxruntime"] if sys.platform == "win32" else ["numpy", "PIL"]
-    assert info["found"] == expected                                 # and never pytorch or ultralytics
+    assert info["found"] == ["numpy", "PIL", "onnxruntime"]   # and never pytorch or ultralytics
