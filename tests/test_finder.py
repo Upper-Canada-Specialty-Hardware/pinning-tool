@@ -79,6 +79,48 @@ def test_a_model_that_starts_on_no_device_is_one_error_naming_the_path(tmp_path:
     assert str(tmp_path / "door.onnx") in str(raised.value)
 
 
+def test_both_devices_errors_are_in_the_message(tmp_path: Path) -> None:
+    model = tmp_path / "door.onnx"
+    model.write_bytes(b"model bytes")
+
+    def opener(_path: Path, device: str) -> FakeSession:
+        raise ValueError(f"{device} broke")
+
+    with pytest.raises(ModelFileError) as raised:
+        Detector(model, opener=opener)
+    assert "gpu broke" in str(raised.value) and "cpu broke" in str(raised.value)
+
+
+def test_a_missing_runtime_is_not_blamed_on_the_model_file(tmp_path: Path) -> None:
+    model = tmp_path / "door.onnx"
+    model.write_bytes(b"model bytes")
+
+    def opener(_path: Path, _device: str) -> FakeSession:
+        raise ModuleNotFoundError("No module named 'onnxruntime'")
+
+    with pytest.raises(ImportError, match="onnxruntime"):
+        Detector(model, opener=opener)
+
+
+def test_a_gpu_failure_with_no_cpu_to_fall_to_is_a_runtime_error(tmp_path: Path) -> None:
+    gpu = FakeSession(ROWS, 0.1)
+    opened: list[str] = []
+
+    def opener(_path: Path, device: str) -> FakeSession:
+        opened.append(device)
+        if device == CPU:
+            raise ValueError("cpu will not open")
+        return gpu
+
+    model = tmp_path / "door.onnx"
+    model.write_bytes(b"model bytes")
+    detector = Detector(model, opener=opener, clock=lambda: NOW[0])   # the cpu failed at start: gpu only
+    assert detector.device == GPU
+    gpu.fail = True
+    with pytest.raises(RuntimeError, match="cpu will not open"):
+        detector.detect(_jpeg(), 0.1)
+
+
 def test_a_file_that_is_not_onnx_is_one_error_naming_the_path(tmp_path: Path) -> None:
     pytest.importorskip("onnxruntime")                               # the real runtime; windows only
     model = tmp_path / "door.onnx"

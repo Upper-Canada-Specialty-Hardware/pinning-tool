@@ -145,7 +145,9 @@ class Detector:
 
     Raises:
         ModelFileError: When the model file is missing, cannot be read, or is not an ONNX
-            model that starts on any device. The message names the path.
+            model that starts on any device. The message names the path and each device's error.
+        ImportError: When ONNX Runtime itself is missing or cannot load (not Windows, or a
+            broken install). It is the runner at fault then, never the model file.
     """
 
     def __init__(self, path: Path, forced: str | None = None,
@@ -172,6 +174,7 @@ class Detector:
         sample = np.zeros((1, 3, PIECE_PX, PIECE_PX), dtype=np.float32)
         choices = [CPU] if forced == CPU else [GPU, CPU]
         timed: list[tuple[float, str, Session]] = []
+        failed: list[str] = []                                  # every device's own error, gpu first
         for device in choices:
             try:
                 session = opener(path, device)
@@ -182,13 +185,17 @@ class Detector:
                     session.run(None, {"images": sample})
                     runs.append(clock() - start)
                 timed.append((sorted(runs)[len(runs) // 2], device, session))
+            except ImportError:                                 # no onnx runtime: the runner, not the file
+                raise
             except Exception as exc:                            # the gpu may be missing or broken
                 if device == GPU:
                     self.reason = f"gpu not used: {type(exc).__name__}: {exc}"
                 else:
                     self.reason = f"cpu not available: {type(exc).__name__}: {exc}"
+                failed.append(self.reason)
         if not timed:
-            raise ModelFileError(f"the model file at {path} is not an onnx model the finder can run: {self.reason}")
+            why = "; ".join(failed)
+            raise ModelFileError(f"the model file at {path} is not an onnx model the finder can run: {why}")
         _, self.device, self._session = min(timed, key=lambda t: t[0])
         for took, device, session in timed:
             if device == CPU:
@@ -212,8 +219,11 @@ class Detector:
             except Exception as exc:
                 if self.device != GPU:
                     raise RuntimeError(f"{type(exc).__name__}: {exc}") from exc
-                self._to_cpu(f"gpu failed, now on the cpu: {type(exc).__name__}: {exc}")
-                rows = self._session.run(None, {"images": tensor})[0]
+                try:                                            # the cpu, opened now when none was kept
+                    self._to_cpu(f"gpu failed, now on the cpu: {type(exc).__name__}: {exc}")
+                    rows = self._session.run(None, {"images": tensor})[0]
+                except Exception as again:
+                    raise RuntimeError(f"{type(again).__name__}: {again}") from again
             else:
                 if self.device == GPU:
                     self._watch(self._clock() - start)

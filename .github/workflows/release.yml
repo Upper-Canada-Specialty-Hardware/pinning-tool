@@ -69,15 +69,24 @@ jobs:
             (cd dist && sha256sum -- *)
             echo '```'
           } > notes.md
-          body=$(jq -n --arg tag "$TAG" --rawfile notes notes.md '{tag_name: $tag, name: $tag, body: $notes}')
-          # GitHub refuses a second release for a tag, so an existing one is never overwritten.
-          if ! release=$(curl -sS --fail-with-body "${auth[@]}" -X POST \
-              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases" -d "$body"); then
-            echo "::error::the release for $TAG could not be made (one may exist already): $release"
+          releases="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases"
+          # A draft left by a run that failed part way is removed, so a rerun starts clean. A
+          # published release is never touched: the version job has already refused the tag then.
+          for old in $(curl -sS --fail-with-body "${auth[@]}" "$releases?per_page=100" \
+              | jq -r --arg tag "$TAG" '.[] | select(.draft and .tag_name == $tag) | .id'); do
+            curl -sS --fail-with-body "${auth[@]}" -X DELETE "$releases/$old" > /dev/null
+          done
+          # Made as a draft, so nobody sees a release before both files are on it.
+          body=$(jq -n --arg tag "$TAG" --rawfile notes notes.md '{tag_name: $tag, name: $tag, body: $notes, draft: true}')
+          if ! release=$(curl -sS --fail-with-body "${auth[@]}" -X POST "$releases" -d "$body"); then
+            echo "::error::the release for $TAG could not be made: $release"
             exit 1
           fi
+          id=$(jq -r '.id' <<<"$release")
           upload=$(jq -r '.upload_url | sub("\\{.*\\}$"; "")' <<<"$release")
           for file in dist/*; do
             curl -sS --fail-with-body "${auth[@]}" -H "Content-Type: application/octet-stream" \
               --data-binary "@$file" "$upload?name=$(basename "$file")" > /dev/null
           done
+          # Published last, with every file attached.
+          curl -sS --fail-with-body "${auth[@]}" -X PATCH "$releases/$id" -d '{"draft": false}' > /dev/null

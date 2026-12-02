@@ -52,4 +52,6 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install . pytest
+      # The usual tests too: the one that opens a real file with ONNX Runtime runs only here.
+      - run: python -m pytest -q
       - run: python -m pytest -q -m install
